@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Keep Waybar visible for the lifetime of this Hyprland session.
+
+readonly retry_delay=2
+
+while hyprctl monitors >/dev/null 2>&1; do
+    waybar
+    exit_code=$?
+    logger -t waybar-keepalive "Waybar exited with status ${exit_code}; restarting in ${retry_delay}s"
+    sleep "$retry_delay"
+done
