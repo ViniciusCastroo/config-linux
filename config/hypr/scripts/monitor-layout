@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hypr"
+PROFILE_FILE="$STATE_DIR/monitor-layout"
+WORKSPACES_FILE="$HOME/.config/hypr/workspaces.conf"
+MON_LINES=()
+WS_LINES=()
+
+MAIN_MONITOR="${MAIN_MONITOR:-HDMI-A-1}"
+SECONDARY_MONITOR="${SECONDARY_MONITOR:-DP-1}"
+SECONDARY_FALLBACK_MONITOR="${SECONDARY_FALLBACK_MONITOR:-DP-2}"
+LAPTOP_MONITOR="${LAPTOP_MONITOR:-eDP-1}"
+
+WIDTH="${MONITOR_WIDTH:-1920}"
+HEIGHT="${MONITOR_HEIGHT:-1080}"
+RATE="${MONITOR_RATE:-60}"
+SCALE="${MONITOR_SCALE:-1}"
+
+usage() {
+    cat <<EOF
+Usage: monitor-layout [menu|apply PROFILE|save PROFILE|current|monitors]
+
+Profiles:
+  work    secondary left, main right, laptop further right
+  home    main left, secondary right, laptop further right
+  laptop  laptop only
+  mirror  all connected screens mirrored at 0x0
+  custom  positions drawn in nwg-displays (~/.config/hypr/monitors.conf)
+  saved   apply the last saved profile
+EOF
+}
+
+connected_monitors() {
+    hyprctl -j monitors | python3 -c '
+import json, sys
+for monitor in json.load(sys.stdin):
+    print(monitor.get("name", ""))
+'
+}
+
+# ACPI lid state, not hyprctl's enabled/disabled flag: `hyprctl reload`
+# re-applies the static `monitor = eDP-1,...` line unconditionally, which
+# would silently re-enable the laptop panel on every reload if we judged
+# "connected" purely from hyprctl's current monitor list.
+lid_closed() {
+    local state
+    for state in /proc/acpi/button/lid/*/state; do
+        [ -r "$state" ] || continue
+        grep -q closed "$state" && return 0
+    done
+    return 1
+}
+
+is_connected() {
+    local name="$1"
+    if [ "$name" = "$LAPTOP_MONITOR" ] && lid_closed; then
+        return 1
+    fi
+    connected_monitors | grep -Fxq "$name"
+}
+
+secondary_monitor() {
+    if is_connected "$SECONDARY_MONITOR"; then
+        echo "$SECONDARY_MONITOR"
+    elif is_connected "$SECONDARY_FALLBACK_MONITOR"; then
+        echo "$SECONDARY_FALLBACK_MONITOR"
+    else
+        echo "$SECONDARY_MONITOR"
+    fi
+}
+
+set_monitor() {
+    local name="$1" pos="$2"
+    if is_connected "$name"; then
+        MON_LINES+=("monitor = $name,${WIDTH}x${HEIGHT}@${RATE},${pos},${SCALE}")
+    fi
+}
+
+disable_monitor() {
+    local name="$1"
+    if is_connected "$name"; then
+        MON_LINES+=("monitor = $name,disable")
+    fi
+}
+
+set_workspace_range() {
+    local monitor="$1" start="$2" end="$3" default_flag="${4:-false}"
+    if ! is_connected "$monitor"; then
+        return 0
+    fi
+
+    local ws
+    for ws in $(seq "$start" "$end"); do
+        if [ "$ws" = "$start" ] && [ "$default_flag" = "true" ]; then
+            WS_LINES+=("workspace = $ws,persistent:true,monitor:$monitor,default:true")
+        else
+            WS_LINES+=("workspace = $ws,persistent:true,monitor:$monitor")
+        fi
+    done
+}
+
+# Hyprland doesn't re-pin an already-declared workspace, or re-position an
+# already-connected monitor, at runtime via `hyprctl keyword` alone (tested:
+# a rule from the config file wins regardless, which is also why a static
+# `monitor = ...` line in hyprland.conf would silently undo a profile swap on
+# the next reload). Rewriting workspaces.conf and reloading goes through the
+# same path as a normal startup, which does apply correctly, and also
+# force-moves any already-open workspace to its newly assigned monitor.
+flush_workspaces() {
+    [ "${#MON_LINES[@]}" -gt 0 ] || [ "${#WS_LINES[@]}" -gt 0 ] || return 0
+    { printf '%s\n' "${MON_LINES[@]}"; printf '%s\n' "${WS_LINES[@]}"; } > "$WORKSPACES_FILE"
+    hyprctl reload
+    # The reload above re-applies `monitor = eDP-1,...` from the config
+    # verbatim, which re-enables the panel even with the lid closed.
+    if lid_closed; then
+        hyprctl keyword monitor "$LAPTOP_MONITOR,disable"
+    fi
+    local ws monitor
+    for ws in $(seq 1 6); do
+        monitor="$(printf '%s\n' "${WS_LINES[@]}" | grep -oP "^workspace = $ws,.*?monitor:\K[^,]+" | head -n1 || true)"
+        [ -n "$monitor" ] || continue
+        hyprctl dispatch moveworkspacetomonitor "$ws $monitor" >/dev/null 2>&1 || true
+    done
+    # Waybar keeps its old geometry after a mode change; waybar-keepalive respawns it.
+    pkill -x waybar || true
+}
+
+apply_work() {
+    local secondary
+    secondary="$(secondary_monitor)"
+
+    set_monitor "$secondary" "0x0"
+    set_monitor "$MAIN_MONITOR" "${WIDTH}x0"
+    set_monitor "$LAPTOP_MONITOR" "$((WIDTH * 2))x0"
+
+    set_workspace_range "$MAIN_MONITOR" 1 3 true
+    set_workspace_range "$secondary" 4 6 true
+}
+
+apply_home() {
+    local secondary
+    secondary="$(secondary_monitor)"
+
+    set_monitor "$MAIN_MONITOR" "0x0"
+    set_monitor "$secondary" "${WIDTH}x0"
+    set_monitor "$LAPTOP_MONITOR" "$((WIDTH * 2))x0"
+
+    set_workspace_range "$MAIN_MONITOR" 1 3 true
+    set_workspace_range "$secondary" 4 6 true
+}
+
+apply_laptop() {
+    local secondary
+    secondary="$(secondary_monitor)"
+
+    # With the lid closed, eDP-1 can't physically display anything — refuse
+    # instead of disabling the externals too, which blanks every screen.
+    if lid_closed; then
+        echo "monitor-layout: lid is closed, refusing 'laptop' profile (would blank all screens)" >&2
+        command -v notify-send >/dev/null && notify-send "Monitores" "Abra a tampa para usar o perfil 'Somente notebook'"
+        return 1
+    fi
+
+    set_monitor "$LAPTOP_MONITOR" "0x0"
+    disable_monitor "$MAIN_MONITOR"
+    disable_monitor "$secondary"
+    set_workspace_range "$LAPTOP_MONITOR" 1 6 true
+}
+
+apply_mirror() {
+    local monitor
+    while IFS= read -r monitor; do
+        [ -n "$monitor" ] || continue
+        set_monitor "$monitor" "0x0"
+    done < <(connected_monitors)
+}
+
+CUSTOM_FILE="$HOME/.config/hypr/monitors.conf"
+
+apply_custom() {
+    [ -s "$CUSTOM_FILE" ] || { echo "monitor-layout: $CUSTOM_FILE missing, run nwg-displays" >&2; return 1; }
+    MON_LINES+=("source = $CUSTOM_FILE")
+    if is_connected "$MAIN_MONITOR"; then
+        set_workspace_range "$MAIN_MONITOR" 1 3 true
+        set_workspace_range "$(secondary_monitor)" 4 6 true
+    else
+        set_workspace_range "$LAPTOP_MONITOR" 1 6 true
+    fi
+}
+
+# Opens the drag-and-drop editor; when it closes, pin the result as "custom".
+arrange() {
+    nwg-displays
+    save_profile custom
+    apply_profile custom
+}
+
+apply_profile() {
+    local profile="$1"
+    case "$profile" in
+        saved)
+            if [ -f "$PROFILE_FILE" ]; then
+                apply_profile "$(cat "$PROFILE_FILE")"
+            else
+                apply_profile work
+            fi
+            ;;
+        work) apply_work; flush_workspaces ;;
+        home) apply_home; flush_workspaces ;;
+        laptop) apply_laptop; flush_workspaces ;;
+        mirror) apply_mirror; flush_workspaces ;;
+        custom) apply_custom; flush_workspaces ;;
+        *) echo "Unknown profile: $profile" >&2; usage >&2; exit 2 ;;
+    esac
+}
+
+save_profile() {
+    local profile="$1"
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$profile" > "$PROFILE_FILE"
+}
+
+menu() {
+    local choice profile
+    choice=$(printf 'Trabalho · principal na direita\nCasa · principal na esquerda\nSomente notebook\nEspelhar telas\nArranjar manualmente (arrastar)\nPersonalizado (último arranjo)\nListar monitores' | rofi -dmenu -p 'monitores')
+    case "$choice" in
+        Trabalho*) profile="work" ;;
+        Casa*) profile="home" ;;
+        Somente*) profile="laptop" ;;
+        Espelhar*) profile="mirror" ;;
+        Arranjar*) arrange; return 0 ;;
+        Personalizado*) profile="custom" ;;
+        Listar*) connected_monitors | rofi -dmenu -p 'conectados' >/dev/null; return 0 ;;
+        *) return 0 ;;
+    esac
+    save_profile "$profile"
+    apply_profile "$profile"
+}
+
+case "${1:-menu}" in
+    menu) menu ;;
+    arrange) arrange ;;
+    apply) apply_profile "${2:-saved}" ;;
+    save) save_profile "${2:-work}" ;;
+    current)
+        if [ -f "$PROFILE_FILE" ]; then
+            cat "$PROFILE_FILE"
+        else
+            echo "work"
+        fi
+        ;;
+    monitors) connected_monitors ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
