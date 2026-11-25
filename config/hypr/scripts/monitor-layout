@@ -117,7 +117,7 @@ flush_workspaces() {
         hyprctl keyword monitor "$LAPTOP_MONITOR,disable"
     fi
     local ws monitor
-    for ws in $(seq 1 6); do
+    for ws in $(seq 1 10); do
         monitor="$(printf '%s\n' "${WS_LINES[@]}" | grep -oP "^workspace = $ws,.*?monitor:\K[^,]+" | head -n1 || true)"
         [ -n "$monitor" ] || continue
         hyprctl dispatch moveworkspacetomonitor "$ws $monitor" >/dev/null 2>&1 || true
@@ -177,11 +177,16 @@ apply_mirror() {
 }
 
 CUSTOM_FILE="$HOME/.config/hypr/monitors.conf"
+# nwg-displays' own workspace assignments. Kept apart from workspaces.conf,
+# which this script regenerates and would otherwise clobber them.
+CUSTOM_WS_FILE="$HOME/.config/hypr/custom-workspaces.conf"
 
 apply_custom() {
     [ -s "$CUSTOM_FILE" ] || { echo "monitor-layout: $CUSTOM_FILE missing, run nwg-displays" >&2; return 1; }
     MON_LINES+=("source = $CUSTOM_FILE")
-    if is_connected "$MAIN_MONITOR"; then
+    if grep -q '^workspace=' "$CUSTOM_WS_FILE" 2>/dev/null; then
+        mapfile -t WS_LINES < <(sed -n 's/^workspace=\([0-9]*\),/workspace = \1,persistent:true,/p' "$CUSTOM_WS_FILE")
+    elif is_connected "$MAIN_MONITOR"; then
         set_workspace_range "$MAIN_MONITOR" 1 3 true
         set_workspace_range "$(secondary_monitor)" 4 6 true
     else
@@ -191,7 +196,7 @@ apply_custom() {
 
 # Opens the drag-and-drop editor; when it closes, pin the result as "custom".
 arrange() {
-    nwg-displays
+    nwg-displays -w "$CUSTOM_WS_FILE"
     save_profile custom
     apply_profile custom
 }
