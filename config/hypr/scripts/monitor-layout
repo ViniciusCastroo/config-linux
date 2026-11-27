@@ -135,7 +135,8 @@ apply_work() {
     set_monitor "$LAPTOP_MONITOR" "$((WIDTH * 2))x0"
 
     set_workspace_range "$MAIN_MONITOR" 1 3 true
-    set_workspace_range "$secondary" 4 6 true
+    set_workspace_range "$secondary" 4 5 true
+    set_workspace_range "$LAPTOP_MONITOR" 6 10 true
 }
 
 apply_home() {
@@ -147,7 +148,8 @@ apply_home() {
     set_monitor "$LAPTOP_MONITOR" "$((WIDTH * 2))x0"
 
     set_workspace_range "$MAIN_MONITOR" 1 3 true
-    set_workspace_range "$secondary" 4 6 true
+    set_workspace_range "$secondary" 4 5 true
+    set_workspace_range "$LAPTOP_MONITOR" 6 10 true
 }
 
 apply_laptop() {
@@ -188,7 +190,8 @@ apply_custom() {
         mapfile -t WS_LINES < <(sed -n 's/^workspace=\([0-9]*\),/workspace = \1,persistent:true,/p' "$CUSTOM_WS_FILE")
     elif is_connected "$MAIN_MONITOR"; then
         set_workspace_range "$MAIN_MONITOR" 1 3 true
-        set_workspace_range "$(secondary_monitor)" 4 6 true
+        set_workspace_range "$(secondary_monitor)" 4 5 true
+        set_workspace_range "$LAPTOP_MONITOR" 6 10 true
     else
         set_workspace_range "$LAPTOP_MONITOR" 1 6 true
     fi
