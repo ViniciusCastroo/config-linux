@@ -1,4 +1,1 @@
-
-if test -f "$HOME/.local/bin/env.fish"
-    source "$HOME/.local/bin/env.fish"
-end
+test -f "$HOME/.local/bin/env.fish"; and source "$HOME/.local/bin/env.fish"

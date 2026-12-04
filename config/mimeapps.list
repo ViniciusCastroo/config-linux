@@ -1,3 +1,31 @@
-
 [Default Applications]
 x-scheme-handler/claude-cli=claude-code-url-handler.desktop
+text/html=zen-browser.desktop
+x-scheme-handler/http=zen-browser.desktop
+x-scheme-handler/https=zen-browser.desktop
+x-scheme-handler/about=firefox_firefox.desktop
+x-scheme-handler/unknown=firefox_firefox.desktop
+x-scheme-handler/grokbot=grok-bot.desktop
+x-scheme-handler/sand=grok-bot.desktop
+x-scheme-handler/discord=vesktop.desktop
+x-scheme-handler/chrome=zen-browser.desktop
+application/x-extension-htm=zen-browser.desktop
+application/x-extension-html=zen-browser.desktop
+application/x-extension-shtml=zen-browser.desktop
+application/xhtml+xml=zen-browser.desktop
+application/x-extension-xhtml=zen-browser.desktop
+application/x-extension-xht=zen-browser.desktop
+x-scheme-handler/codex=chatgpt.desktop
+x-scheme-handler/ssh=ssh-terminal.desktop
+
+[Added Associations]
+x-scheme-handler/http=zen-browser.desktop;
+x-scheme-handler/https=zen-browser.desktop;
+x-scheme-handler/chrome=zen-browser.desktop;
+text/html=zen-browser.desktop;
+application/x-extension-htm=zen-browser.desktop;
+application/x-extension-html=zen-browser.desktop;
+application/x-extension-shtml=zen-browser.desktop;
+application/xhtml+xml=zen-browser.desktop;
+application/x-extension-xhtml=zen-browser.desktop;
+application/x-extension-xht=zen-browser.desktop;

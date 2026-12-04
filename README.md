@@ -34,6 +34,9 @@ The apt package snapshot can be replayed with:
 
 ```bash
 xargs -a packages/apt-manual.txt sudo apt install -y
+xargs -a packages/snap.txt -n1 sudo snap install
+xargs -a packages/flatpak.txt flatpak install -y flathub
+xargs -a packages/npm-global.txt npm i -g
 ```
 
 ## Updating the snapshot

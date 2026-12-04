@@ -1,5 +1,11 @@
 [user]
-	email = matheus.cantieree@gmail.com
-	name = mcantiere
+	email = 161920909+ViniciusCastroo@users.noreply.github.com
+	name = Vinicius Silva
 [credential]
 	helper = store
+[credential "https://github.com"]
+	helper = 
+	helper = !/usr/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !/usr/bin/gh auth git-credential

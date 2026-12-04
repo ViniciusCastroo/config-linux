@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Start the desktop portals only after Hyprland has exported its session state.
+
+dbus-update-activation-environment --systemd \
+    WAYLAND_DISPLAY \
+    XDG_CURRENT_DESKTOP \
+    XDG_SESSION_TYPE \
+    HYPRLAND_INSTANCE_SIGNATURE
+
+# Let Hyprland finish announcing every output before the screencast backend starts.
+sleep 2
+
+systemctl --user restart xdg-desktop-portal-hyprland.service
+systemctl --user restart xdg-desktop-portal.service
